@@ -43,39 +43,91 @@ OOP(Object-Oriented Programming, 객체지향 프로그래밍)는 **상태와 �
 
 ## 3. 프로젝트 적용
 
-> 내 프로젝트에서 쓴 코드가 있으면 넣고 출처(레포·파일)를 적습니다. 없으면 예시 코드를 쓰고 `(예시)`라고 표시합니다.
+> 출처: stylehub-b2b-perf · `backend/src/main/java/kr/remerge/stylehub/domain/` (코드는 핵심만 줄여서 옮김)
 
-(예시) — 내 프로젝트의 인터페이스·구현 클래스로 바꿀 예정
+### 추상화·다형성 — 결제 게이트웨이 (`tosspayment/client`)
+결제 서비스는 토스 API를 직접 부르지 않고 `PaymentGateway` 인터페이스에만 의존합니다. 평소에는 `TossPaymentsClient`가, 부하 테스트(`loadtest` 프로필)에서는 `StubTossPaymentsClient`가 주입되어 **서비스 코드는 그대로 두고 구현만 바뀝니다.**
 
 ```java
-interface PaymentMethod {                // 추상화: 결제 수단의 공통 개념
-    void pay(long amount);
+// PaymentGateway.java — 추상화: 결제 대행사의 공통 기능만 정의
+public interface PaymentGateway {
+    ConfirmOutcome confirm(PaymentConfirmRequest request);
+    PaymentResult retrieve(String paymentKey);
+    PaymentResult cancel(String paymentKey, PaymentCancelRequest request);
 }
 
-class CardPayment implements PaymentMethod {
-    private final String cardNo;         // 캡슐화: 밖에서 바꿀 수 없음
-    CardPayment(String cardNo) { this.cardNo = cardNo; }
+// TossPaymentsClient.java — 실제 토스 API를 호출하는 구현
+@Component
+public class TossPaymentsClient implements PaymentGateway { ... }
 
+// StubTossPaymentsClient.java — 부하 테스트에서만 쓰는 가짜 구현
+@Component
+@Primary
+@Profile("loadtest")
+public class StubTossPaymentsClient implements PaymentGateway {
     @Override
-    public void pay(long amount) { /* 카드 결제 */ }
+    public PaymentResult cancel(String paymentKey, PaymentCancelRequest request) {
+        return result(paymentKey, null, null, PaymentStatus.CANCELED);
+    }
+    // confirm, retrieve 생략
 }
 
-class KakaoPay implements PaymentMethod {
-    @Override
-    public void pay(long amount) { /* 카카오페이 결제 */ }
-}
+```
 
-class OrderService {
-    private final PaymentMethod method;  // 합성: 상속 대신 필드로 갖고 위임
-    OrderService(PaymentMethod method) { this.method = method; }
+쓰는 쪽인 `PaymentCancelService`는 어떤 구현이 들어오는지 모른 채 `paymentGateway.cancel()`만 호출합니다. 실제로 어떤 `cancel()`이 실행될지는 실행 시점에 주입된 객체가 정합니다(동적 바인딩).
 
-    void checkout(long amount) {
-        method.pay(amount);              // 다형성: 실제 객체에 따라 다르게 동작
+```java
+// PaymentCancelService.java — 쓰는 쪽은 인터페이스만 앎 (합성 + 다형성)
+@Service
+@RequiredArgsConstructor
+public class PaymentCancelService {
+
+    private final TossPaymentRepository paymentRepository;
+    private final PaymentGateway paymentGateway;     // 구현체가 아니라 인터페이스에 의존
+
+    @Transactional
+    public PaymentCancelResponse cancelCardPayment(String paymentKey, String cancelReason) {
+        TossPayments payment = paymentRepository.findById(paymentKey)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
+
+        payment.validateCancelable();               // 취소 가능 여부는 결제 객체가 스스로 판단 (캡슐화)
+
+        PaymentResult result = paymentGateway.cancel(   // 평소엔 토스, 부하 테스트엔 스텁이 실행됨 (다형성)
+                payment.getTossPaymentId(), new PaymentCancelRequest(cancelReason));
+
+        if (result == null || result.status() != PaymentStatus.CANCELED) {
+            throw new BusinessException(ErrorCode.PAYMENT_CANCEL_FAILED);
+        }
+
+        payment.cancel(cancelReason);               // 상태 변경도 메서드로만 (캡슐화)
+        return new PaymentCancelResponse(/* 생략 */);
     }
 }
 ```
 
-결제 수단이 늘어나도 `OrderService`는 바뀌지 않습니다.
+### 캡슐화 — 주문 취소 (`order/entity/Order.java`)
+`Order`에는 setter가 없고, 상태는 `cancel()` 같은 메서드로만 바뀝니다. "결제 대기 주문만 취소할 수 있다"는 규칙을 **객체가 스스로 지킵니다.**
+
+```java
+@Entity
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Order {
+
+    private OrderStatus status;
+    // 다른 필드 생략
+
+    public void cancel(User canceledBy, String reason) {
+        if (this.status != OrderStatus.PENDING) {
+            throw new IllegalStateException("결제 대기 주문만 바로 취소할 수 있습니다.");
+        }
+        this.status = OrderStatus.CANCELED;
+        this.canceledByUser = canceledBy;
+        this.canceledReason = reason.trim();
+        this.canceledAt = LocalDateTime.now();
+    }
+}
+```
 
 ## 4. 비교·헷갈리는 점
 
@@ -103,7 +155,7 @@ class OrderService {
 
 캡슐화는 객체의 상태를 숨기고 메서드로만 바꾸게 해서, 객체가 스스로 규칙을 지키게 하는 것입니다. 상속은 is-a 관계에서 부모의 기능을 물려받아 재사용하는 것이고, 추상화는 공통 개념만 뽑아 인터페이스로 정의하는 것입니다. 다형성은 같은 인터페이스로 호출해도 실제 객체에 따라 다르게 동작하는 것입니다.
 
-예를 들어 결제 수단을 `PaymentMethod` 인터페이스로 추상화하면, 카드나 카카오페이 구현을 추가해도 주문 서비스 코드는 바꾸지 않아도 됩니다.
+실제로 프로젝트에서는 결제 대행사 연동을 `PaymentGateway` 인터페이스로 추상화했습니다. 결제 취소 서비스는 이 인터페이스에만 의존하고, 평소에는 토스 API를 호출하는 구현이, 부하 테스트 때는 `@Profile`로 가짜 구현이 주입됩니다. 그래서 외부 결제 API 없이 부하 테스트를 할 때도 서비스 코드는 한 줄도 바꾸지 않았습니다. 주문 엔티티도 setter 없이 `cancel()` 메서드 안에서 "결제 대기 주문만 취소" 규칙을 검사하도록 캡슐화했습니다.
 
 </details>
 
