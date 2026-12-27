@@ -24,7 +24,7 @@
 
 | 분류 | 주제 |
 |---|---|
-| **01. Java 기초** | [01 OOP 4대 특성](01-java-basic/day01-oop-four-pillars.md) · 02 SOLID 5대 설계 원칙 · 03 인터페이스 vs 추상 클래스 · 04 equals/hashCode · 05 불변 객체 · 06 HashMap 내부 동작 · 07 컬렉션 선택 기준 · 08 예외처리 · 09 제네릭 · 10 String Pool · 11 Integer 캐시 |
+| **01. Java 기초** | [01 OOP 4대 특성](01-java-basic/OOP%204대%20특성.md) · 02 SOLID 5대 설계 원칙 · 03 인터페이스 vs 추상 클래스 · 04 equals/hashCode · 05 불변 객체 · 06 HashMap 내부 동작 · 07 컬렉션 선택 기준 · 08 예외처리 · 09 제네릭 · 10 String Pool · 11 Integer 캐시 |
 | **02. OS** | 12 프로세스 vs 스레드 · 13 컨텍스트 스위칭 · 14 가상 메모리·페이징 |
 | **03. Java 심화** | 15 JVM 메모리 · 16 Garbage Collector · 17 동시성 기초 · 18 CAS 알고리즘 · 19 데드락 (Java) · 20 스레드 풀 · 21 람다/Stream/Optional · 22 리플렉션 · 23 동적 프록시 |
 | **04. DB** | 24 관계형 모델 및 정규화 · 25 JOIN/서브쿼리 · 26 윈도우 함수 · 27 B-Tree와 인덱스 원리 · 28 복합 인덱스 · 29 커버링 인덱스 · 30 실행계획 · 31 슬로우쿼리 · 32 N+1 (SQL 관점) |
